@@ -34,6 +34,23 @@ flowchart LR
 
 Rejected rows are logged with the source table and reason. Testing confirmed that synthetic invalid rows were rejected, and found 385 rejected rows in the real `DimCustomer` data.
 
+## Logging and Email Notifications
+
+**Run log (`dbo.ETL_ExecutionLog`):** each package records its run here.
+
+| Column | Description |
+|---|---|
+| LogID | Run identifier |
+| PackageName | Package that ran |
+| ExecutionDate, StartTime, EndTime | When it ran |
+| Duration | Run time in seconds (computed) |
+| TotalRecords, SuccessfulRecords, FailedRecords | Row counts |
+| Status | Run status |
+
+**Rejected records (`errors.ValidationErrors`):** one row per rejected record, with `RecordID`, `SourceTable`, `ErrorReason`, `PackageName` and `ErrorDate`.
+
+**Email report:** the Staging, Validation, Full Load and Incremental packages use a C# Script Task to send a summary by Gmail SMTP when the run finishes, with total, successful and failed record counts. Details of rejected rows stay in `errors.ValidationErrors`. Set your own sender, recipient and credentials before running, and never commit passwords.
+
 ## Transformations
 
 - **Metrics:** net sales, gross profit, profit margin, net returns value, inventory value
@@ -62,5 +79,6 @@ The other scripts in `SQL/` insert test data and verify row counts. Full technic
 
 - Change Data Capture
 - Power BI dashboards
-- Scheduling and failure alerts with SQL Server Agent
+- Scheduling with SQL Server Agent
+- Include rejected record details in the email report
 - Configurable connection strings and batch sizes
