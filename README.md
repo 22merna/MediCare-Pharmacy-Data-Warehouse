@@ -1,145 +1,66 @@
-# Enterprise Retail Data Warehouse ETL
+# Enterprise Retail Data Warehouse ETL (SSIS)
 
-## Project Overview
-
-This project implements an enterprise-level ETL solution using **SQL Server Integration Services (SSIS)** to extract, validate, transform, and load retail operational data from the Contoso Retail Data Warehouse into a dedicated analytical Data Warehouse named **RetailAnalyticsDW**.
-
-The solution supports both Full Load and Incremental Load strategies and follows a layered architecture to ensure data quality, reliability, maintainability, and efficient analytical reporting.
-
-## Business Problem
-
-Operational retail data is usually transaction-oriented and not structured for analytical reporting.
-
-This project addresses that challenge by building an ETL pipeline that:
-- Extracts data from the source database.
-- Validates data quality and business rules.
-- Transforms and enriches records.
-- Loads clean data into a dimensional Data Warehouse.
-- Supports analytical reporting and dashboards.
+A layered ETL solution built with SQL Server Integration Services that moves retail data from **Contoso RetailDW** into **RetailAnalyticsDW**, with data validation, business transformations, full and incremental loads, and execution logging.
 
 ## Architecture
 
-The ETL pipeline consists of the following layers:
+```mermaid
+flowchart LR
+    A[(ContosoRetailDW)] --> B[staging]
+    B --> C{Validation}
+    C -->|valid| D[validated]
+    C -->|rejected| E[errors.ValidationErrors]
+    D --> F[Transformation / Full Load / Incremental Load]
+    F --> G[(dw)]
+```
 
-1. **Source Layer:** Contoso Retail Data Warehouse.
-2. **Staging Layer:** Stores raw copies of source tables without applying business logic.
-3. **Validation Layer:** Separates valid and invalid records based on data quality rules.
-4. **Transformation Layer:** Applies business calculations, classifications, and standardization.
-5. **Data Warehouse Layer:** Stores business-ready Fact and Dimension tables.
-6. **Reporting Layer:** Provides data for analytical queries and BI dashboards.
+**Tables:** FactSales, FactOnlineSales, FactInventory, DimCustomer, DimProduct, DimStore, DimDate
 
-## ETL Workflow
+## SSIS Packages
 
-### 1. Staging Package
-- Extracts data from the source database.
-- Loads all seven source tables into the staging schema.
-- Maintains a one-to-one copy of the source data.
-- Does not apply business transformations.
+| Package | Purpose |
+|---|---|
+| `Staging_Package` | Copies the source tables into `staging` without changes |
+| `Validation_Package` | Splits valid and rejected rows |
+| `Transformation_Package` | Initial enriched load into `dw` |
+| `FullLoad_Package` | Truncates and reloads `dw` |
+| `Incremental_Package` | Inserts new rows and updates changed rows |
 
-### 2. Validation Package
-- Checks mandatory fields and NULL values.
-- Validates numeric fields such as prices, costs, and quantities.
-- Applies business rules.
-- Routes valid records to the validated schema.
-- Logs rejected records into a centralized error table.
+## Data Quality
 
-### 3. Transformation Package
-- Performs financial calculations.
-- Applies business classifications.
-- Standardizes text fields and formats.
-- Adds audit columns and metadata.
-- Loads enriched records into the Data Warehouse.
+- **Mandatory fields:** keys must not be NULL
+- **Numeric checks:** prices, costs and quantities must be valid
+- **Business rules:** for example, `ReturnQuantity` cannot exceed `SalesQuantity`
 
-### 4. Full Load Package
-- Performs a complete refresh of the Data Warehouse.
-- Truncates existing warehouse tables.
-- Reloads all seven tables from the validated layer.
+Rejected rows are logged with the source table and reason. Testing confirmed that synthetic invalid rows were rejected, and found 385 rejected rows in the real `DimCustomer` data.
 
-### 5. Incremental Load Package
-- Loads only new and changed records.
-- Uses Full Cache Lookup to detect existing records based on primary keys.
-- Inserts new records using OLE DB Destination.
-- Detects changed records using Conditional Split.
-- Updates changed records using OLE DB Command.
-- Skips unchanged records.
+## Transformations
 
-## Data Quality & Validation
+- **Metrics:** net sales, gross profit, profit margin, net returns value, inventory value
+- **Classifications:** stock status, order size, store status, customer age group
+- **Standardization:** proper case names, trimmed text, NULL handling
+- **Audit columns:** `LoadDate`, `PackageName`, `ETLUser`, `BatchID`
 
-The project implements three main validation categories:
+## Incremental Load
 
-- **Mandatory Fields:** Ensures required primary and foreign keys are not NULL.
-- **Numeric Validation:** Checks that prices, costs, and quantities contain valid values.
-- **Business Rules:** Ensures business conditions are satisfied, such as ReturnQuantity not exceeding SalesQuantity.
+The source has no reliable last-modified column, so changes are detected by primary key using a full cache Lookup. New keys are inserted, changed rows are updated with OLE DB Command, and unchanged rows are skipped. Deleted source rows are not handled.
 
-Rejected records are stored in a centralized `errors.ValidationErrors` table with details about the source table, record ID, error reason, package name, and rejection date.
+## Getting Started
 
-## Business Transformations
+**Prerequisites:** SQL Server, the ContosoRetailDW sample database, Visual Studio with the SSIS extension.
 
-### Financial Calculations
-- Net Sales Amount
-- Gross Profit
-- Profit Margin Percentage
-- Net Returns Value
-- Inventory Value
+1. Create the `RetailAnalyticsDW` database.
+2. Run `SQL/Create_Staging_Tables.sql`, then `SQL/Create_Validated_Tables.sql`.
+3. Create the `dw` tables and the `dbo.sp_LogStart` / `dbo.sp_LogEnd` procedures (scripts not yet in this repository).
+4. Open `SSIS Package/RetailETL.dtproj` and update the connection strings.
+5. Run Staging, Validation, then Transformation.
+6. For later refreshes, run Staging, Validation, then Incremental Load (or Full Load).
 
-### Business Classifications
-- Stock Status
-- Order Size
-- Store Status
-- Customer Age Group
-
-### Data Standardization
-- Proper Case formatting for customer names.
-- Trimming leading and trailing spaces.
-- Handling NULL values in optional attributes.
-
-## Audit & Execution Logging
-
-Each loaded warehouse record includes audit metadata:
-
-- `LoadDate`
-- `PackageName`
-- `ETLUser`
-- `BatchID`
-
-An execution logging mechanism records package start time, end time, execution status, and duration in the `dbo.ETL_ExecutionLog` table.
-
-## Technologies Used
-
-- **SQL Server:** Database and Data Warehouse platform.
-- **SSIS:** ETL development and orchestration.
-- **OLE DB Source / Destination:** Data extraction and loading.
-- **Lookup Transformation:** Incremental change detection.
-- **Conditional Split:** Data validation and routing.
-- **Derived Column:** Business calculations and audit columns.
-- **OLE DB Command:** Updating changed records.
-- **Execute SQL Task:** SQL execution and table management.
-
-## Error Handling
-
-Invalid records are isolated and logged instead of stopping the entire ETL pipeline.
-
-The project also addresses common SSIS implementation challenges, including metadata caching, duplicate records, column name collisions, and incremental change detection.
-
-## Testing & Verification
-
-The solution was tested using:
-- Synthetic invalid records to verify validation rules.
-- Real source data to identify genuine data quality issues.
-- New records to verify incremental inserts.
-- Modified records to verify incremental updates.
-- SQL queries to validate final warehouse record counts.
+The other scripts in `SQL/` insert test data and verify row counts. Full technical details are in `Report.docx`.
 
 ## Future Improvements
 
-- Implement Change Data Capture (CDC) or streaming ingestion.
-- Integrate Azure Data Factory or Azure Synapse Analytics.
-- Connect Power BI for automated dashboards.
-- Extend monitoring and alerting.
-- Introduce configuration-driven ETL packages.
-
-## Conclusion
-
-This project delivers a complete enterprise ETL pipeline that transforms operational retail data into a reliable analytical Data Warehouse.
-
-By combining data validation, business transformations, Full Load, Incremental Load, and execution logging, the solution provides a maintainable foundation for retail analytics and business intelligence.
+- Change Data Capture
+- Power BI dashboards
+- Scheduling and failure alerts with SQL Server Agent
+- Configurable connection strings and batch sizes
